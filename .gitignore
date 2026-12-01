@@ -1,0 +1,11 @@
+node_modules/
+dist/
+server/dist/
+*.db
+*.db-shm
+*.db-wal
+.env
+test-results/
+playwright-report/
+blob-report/
+.DS_Store
