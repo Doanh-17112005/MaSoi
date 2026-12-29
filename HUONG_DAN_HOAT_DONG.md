@@ -32,7 +32,7 @@ Tài liệu này giải thích kiến trúc, luồng xử lý, quy tắc vận h
 ## 3. Cấu trúc thư mục
 
 ```text
-xe/
+MaSoi/
 ├── client/                    # Frontend React + Vite
 │   ├── public/assets/         # Hình ảnh bản đồ làng ngày/đêm, nền rừng
 │   └── src/

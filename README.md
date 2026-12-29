@@ -58,5 +58,4 @@ npm run test:e2e  # Playwright real multi-browser E2E suites
 - [Game Rules Specification](docs/GAME_RULES.md)
 - [Network & Security Architecture](docs/NETWORK_ARCHITECTURE.md)
 - [Deployment & Cloudflare Tunnel Guide](docs/DEPLOYMENT.md)
-- [Migration Audit](docs/WEREWOLF_MIGRATION_AUDIT.md)
 - [Test & Acceptance Report](docs/TEST_REPORT.md)

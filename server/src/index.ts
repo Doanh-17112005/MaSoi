@@ -19,7 +19,7 @@ export function createAppServer(options?: {
   const db = new AppDatabase(options?.dbPath);
   const roomManager = new RoomManager(db, options?.roomOptions);
 
-  const corsOriginEnv = process.env.WEREWOLF_CORS_ORIGIN || process.env.TYPERUSH_CORS_ORIGIN;
+  const corsOriginEnv = process.env.WEREWOLF_CORS_ORIGIN;
   const allowedOrigins = corsOriginEnv
     ? corsOriginEnv.split(',').map((s) => s.trim())
     : true;

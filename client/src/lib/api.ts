@@ -1,17 +1,14 @@
 const TOKEN_KEY = 'werewolf_token';
-const LEGACY_TOKEN_KEY = 'typerush_token';
 
 export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY) || localStorage.getItem(LEGACY_TOKEN_KEY);
+  return localStorage.getItem(TOKEN_KEY);
 }
 
 export function setStoredToken(token: string | null): void {
   if (token) {
     localStorage.setItem(TOKEN_KEY, token);
-    localStorage.removeItem(LEGACY_TOKEN_KEY);
   } else {
     localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(LEGACY_TOKEN_KEY);
   }
 }
 

@@ -31,7 +31,7 @@ export class AppDatabase {
   public readonly db: DatabaseSync;
 
   constructor(
-    dbPath = process.env.WEREWOLF_DB_PATH || process.env.TYPERUSH_DB_PATH || './werewolf.db'
+    dbPath = process.env.WEREWOLF_DB_PATH || './werewolf.db'
   ) {
     this.db = new DatabaseSync(dbPath);
     this.db.exec('PRAGMA journal_mode = WAL;');

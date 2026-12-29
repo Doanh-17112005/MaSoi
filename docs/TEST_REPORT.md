@@ -7,7 +7,7 @@
 | Production Build | `npm run build` | **PASS** | Client (`vite build`, 1641 modules, 9.32s) + Server (`tsc -p server/tsconfig.json`, 0 errors) |
 | Unit, Integration & Security | `npm test` | **PASS** | 3 test files, 13/13 tests passed (5.70s) |
 | Real Multi-Browser E2E | `npm run test:e2e` | **PASS** | 2 spec files, 5/5 Playwright tests passed across independent Chromium contexts (58.5s) |
-| Dead Racing Code Audit | Recursive `Select-String` on `server/src`, `shared`, `client/src` | **PASS** | 0 dead racing components; only 4 backwards-compatible `TYPERUSH_*` env/token fallbacks remain |
+| Clean Werewolf Codebase Audit | Recursive `Select-String` on `server/src`, `shared`, `client/src` | **PASS** | 0 legacy code or env/token fallbacks remain |
 
 ---
 
