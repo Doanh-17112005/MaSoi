@@ -6,25 +6,29 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   use: {
-    baseURL: 'http://127.0.0.1:5173',
+    baseURL: 'http://127.0.0.1:5273',
     trace: 'retain-on-failure',
   },
   webServer: [
     {
       command: 'npx tsx server/src/index.ts',
-      url: 'http://127.0.0.1:3001/api/health',
+      url: 'http://127.0.0.1:3101/api/health',
       reuseExistingServer: false,
       env: {
-        PORT: '3001',
+        PORT: '3101',
         HOST: '127.0.0.1',
-        TYPERUSH_DB_PATH: './e2e-test.db',
-        TYPERUSH_SESSION_SECRET: 'e2e-test-secret-key-do-not-use-in-prod',
+        WEREWOLF_DB_PATH: './e2e-test.db',
+        WEREWOLF_SESSION_SECRET: 'e2e-test-secret-key-do-not-use-in-prod',
       },
     },
     {
-      command: 'npx vite --config client/vite.config.ts --host 127.0.0.1 --port 5173',
-      url: 'http://127.0.0.1:5173',
+      command: 'npx vite --config client/vite.config.ts --host 127.0.0.1 --port 5273',
+      url: 'http://127.0.0.1:5273',
       reuseExistingServer: false,
+      env: {
+        VITE_PORT: '5273',
+        VITE_API_PORT: '3101',
+      },
     },
   ],
 });

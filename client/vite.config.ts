@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 
+const apiPort = process.env.VITE_API_PORT || '3001';
+const clientPort = Number(process.env.VITE_PORT || 5173);
+
 export default defineConfig({
   root: path.resolve(__dirname),
   plugins: [react(), tailwindcss()],
@@ -13,14 +16,14 @@ export default defineConfig({
   },
   server: {
     host: '127.0.0.1',
-    port: 5173,
+    port: clientPort,
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:3001',
+        target: `http://127.0.0.1:${apiPort}`,
         changeOrigin: true,
       },
       '/ws': {
-        target: 'ws://127.0.0.1:3001',
+        target: `ws://127.0.0.1:${apiPort}`,
         ws: true,
       },
     },

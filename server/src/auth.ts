@@ -4,7 +4,7 @@ import type { Request, Response, NextFunction } from 'express';
 const FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
 
 function getSessionSecret(): string {
-  return process.env.TYPERUSH_SESSION_SECRET || FALLBACK_SECRET;
+  return process.env.WEREWOLF_SESSION_SECRET || process.env.TYPERUSH_SESSION_SECRET || FALLBACK_SECRET;
 }
 
 export interface SessionPayload {

@@ -2,8 +2,8 @@ import type { WebSocket, WebSocketServer } from 'ws';
 import { verifyToken } from '../auth.js';
 import type { AppDatabase } from '../db.js';
 import type { RoomManager } from '../game/roomManager.js';
-import type { ClientWsMessage, ServerWsMessage } from '../../../shared/types.js';
-import { getRankTierForXp, validateRoomCode } from '../../../shared/gameLogic.js';
+import type { ClientWsMessage, Language, ServerWsMessage } from '../../../shared/types.js';
+import { validateRoomCode } from '../../../shared/werewolfRules.js';
 
 interface AuthedSocket extends WebSocket {
   userId?: string;
@@ -36,14 +36,13 @@ export function attachWebSocketHandler(
     });
 
     ws.on('message', (data) => {
-      // Rate limit per socket: max 80 msgs/sec
       const now = Date.now();
       if (!ws.msgWindowStart || now - ws.msgWindowStart > 1000) {
         ws.msgWindowStart = now;
         ws.msgCount = 0;
       }
       ws.msgCount = (ws.msgCount ?? 0) + 1;
-      if (ws.msgCount > 80) {
+      if (ws.msgCount > 60) {
         sendError(ws, 'RATE_LIMIT', 'Message rate limit exceeded');
         return;
       }
@@ -89,22 +88,21 @@ export function attachWebSocketHandler(
         }
         ws.userId = user.id;
         ws.username = user.username;
-        const rank = getRankTierForXp(user.xp);
+        roomManager.registerOnlineSocket(user.id, ws);
+
         const authOk: ServerWsMessage = {
           type: 'AUTH_OK',
           user: {
             id: user.id,
             username: user.username,
-            coins: user.coins,
-            xp: user.xp,
-            level: rank.level,
-            rankTier: rank.tier,
+            displayName: user.display_name || user.username,
+            avatarId: user.avatar_id || 'lantern-villager',
+            preferredLang: (user.preferred_lang as Language) === 'vi' ? 'vi' : 'en',
           },
           serverTime: Date.now(),
         };
         ws.send(JSON.stringify(authOk));
 
-        // Reconnect to existing room if any
         roomManager.reconnectIfInRoom(user.id, ws);
         return;
       }
@@ -122,38 +120,33 @@ export function attachWebSocketHandler(
         case 'CREATE_ROOM': {
           roomManager.createRoom(ws.userId, ws.username, ws, {
             name: msg.name,
-            isPublic: msg.isPublic,
-            mapId: msg.mapId,
-            difficulty: msg.difficulty,
-            language: msg.language,
-            gameMode: msg.gameMode,
-            battleStyle: msg.battleStyle,
-            durationSeconds: msg.durationSeconds,
-            maxPlayers: msg.maxPlayers,
-            isRanked: msg.isRanked,
+            settings: msg.settings,
           });
           break;
         }
         case 'QUICK_MATCH': {
-          roomManager.quickMatch(ws.userId, ws.username, ws, {
-            gameMode: msg.gameMode,
-            isRanked: msg.isRanked,
-          });
+          roomManager.quickMatch(ws.userId, ws.username, ws, msg.mode);
           break;
         }
         case 'JOIN_ROOM': {
           if (typeof msg.code !== 'string' || !validateRoomCode(msg.code)) {
-            sendError(ws, 'INVALID_ROOM_CODE', 'Invalid room code format');
+            sendError(ws, 'INVALID_ROOM_CODE', 'Room code must be 6 alphanumeric characters');
             return;
           }
-          const res = roomManager.joinRoom(ws.userId, ws.username, msg.code, ws, Boolean(msg.asSpectator));
+          const res = roomManager.joinRoom(
+            ws.userId,
+            ws.username,
+            msg.code,
+            ws,
+            Boolean(msg.asSpectator)
+          );
           if (!res.ok) {
             sendError(ws, 'JOIN_FAILED', res.error || 'Could not join room');
           }
           break;
         }
         case 'LEAVE_ROOM': {
-          roomManager.leaveRoom(ws.userId);
+          roomManager.leaveRoom(ws.userId, 'left');
           break;
         }
         case 'SET_READY': {
@@ -161,28 +154,9 @@ export function attachWebSocketHandler(
           if (!res.ok) sendError(ws, 'READY_FAILED', res.error || 'Cannot set ready');
           break;
         }
-        case 'UPDATE_ROOM_SETTINGS': {
-          const res = roomManager.updateSettings(ws.userId, {
-            mapId: msg.mapId,
-            difficulty: msg.difficulty,
-            language: msg.language,
-            gameMode: msg.gameMode,
-            battleStyle: msg.battleStyle,
-            durationSeconds: msg.durationSeconds,
-            maxPlayers: msg.maxPlayers,
-            isPublic: msg.isPublic,
-          });
+        case 'UPDATE_SETTINGS': {
+          const res = roomManager.updateSettings(ws.userId, msg.settings || {});
           if (!res.ok) sendError(ws, 'SETTINGS_FAILED', res.error || 'Cannot update settings');
-          break;
-        }
-        case 'START_RACE': {
-          const res = roomManager.startRace(ws.userId);
-          if (!res.ok) sendError(ws, 'START_FAILED', res.error || 'Cannot start race');
-          break;
-        }
-        case 'ACTIVATE_POWERUP': {
-          const res = roomManager.activatePowerUp(ws.userId, msg.powerUp);
-          if (!res.ok) sendError(ws, 'POWERUP_FAILED', res.error || 'Cannot activate power-up');
           break;
         }
         case 'KICK_PLAYER': {
@@ -190,29 +164,92 @@ export function attachWebSocketHandler(
           if (!res.ok) sendError(ws, 'KICK_FAILED', res.error || 'Cannot kick player');
           break;
         }
-        case 'TYPE_UPDATE': {
-          const res = roomManager.handleTypeUpdate(ws.userId, {
-            raceId: msg.raceId,
-            typedText: msg.typedText,
-            seq: msg.seq,
-            keystrokeDelta: msg.keystrokeDelta,
-            hadError: msg.hadError,
-          });
-          if (!res.ok) sendError(ws, 'TYPE_REJECTED', res.error || 'Invalid typing update');
+        case 'TRANSFER_HOST': {
+          const res = roomManager.transferHost(ws.userId, String(msg.targetUserId || ''));
+          if (!res.ok) sendError(ws, 'TRANSFER_FAILED', res.error || 'Cannot transfer host');
           break;
         }
-        case 'REMATCH': {
-          const res = roomManager.requestRematch(ws.userId);
-          if (!res.ok) sendError(ws, 'REMATCH_FAILED', res.error || 'Cannot rematch');
+        case 'START_GAME': {
+          const res = roomManager.startGame(ws.userId);
+          if (!res.ok) sendError(ws, 'START_FAILED', res.error || 'Cannot start game');
           break;
         }
-        case 'ROOM_CHAT': {
+        case 'SUBMIT_NIGHT_ACTION': {
+          const res = roomManager.submitNightAction(
+            ws.userId,
+            msg.actionType,
+            msg.targetId ?? null,
+            msg.secondTargetId ?? null
+          );
+          if (!res.ok) sendError(ws, 'ACTION_FAILED', res.error || 'Invalid night action');
+          break;
+        }
+        case 'CAST_VOTE': {
+          const res = roomManager.castVote(ws.userId, msg.targetId ?? null);
+          if (!res.ok) sendError(ws, 'VOTE_FAILED', res.error || 'Cannot cast vote');
+          break;
+        }
+        case 'HUNTER_SHOOT': {
+          const res = roomManager.submitHunterShot(ws.userId, msg.targetId ?? null);
+          if (!res.ok) sendError(ws, 'HUNTER_FAILED', res.error || 'Cannot fire hunter shot');
+          break;
+        }
+        case 'SKIP_DISCUSSION': {
+          const res = roomManager.skipDiscussion(ws.userId);
+          if (!res.ok) sendError(ws, 'SKIP_FAILED', res.error || 'Cannot skip discussion');
+          break;
+        }
+        case 'SEND_CHAT': {
           if (typeof msg.text !== 'string') {
             sendError(ws, 'INVALID_CHAT', 'Chat text must be a string');
             return;
           }
-          const res = roomManager.sendChat(ws.userId, msg.text, Boolean(msg.isPreset));
+          const res = roomManager.sendChat(
+            ws.userId,
+            msg.channel,
+            msg.text,
+            Boolean(msg.isPreset)
+          );
           if (!res.ok) sendError(ws, 'CHAT_FAILED', res.error || 'Cannot send chat');
+          break;
+        }
+        case 'SEND_REACTION': {
+          if (typeof msg.emoji !== 'string') {
+            sendError(ws, 'INVALID_REACTION', 'Emoji required');
+            return;
+          }
+          const res = roomManager.sendReaction(ws.userId, msg.emoji, msg.targetId ?? null);
+          if (!res.ok) sendError(ws, 'REACTION_FAILED', res.error || 'Cannot send reaction');
+          break;
+        }
+        case 'MOD_ADVANCE_PHASE': {
+          const res = roomManager.modAdvancePhase(ws.userId);
+          if (!res.ok) sendError(ws, 'MOD_FAILED', res.error || 'Cannot advance phase');
+          break;
+        }
+        case 'MOD_TOGGLE_PAUSE': {
+          const res = roomManager.modTogglePause(ws.userId);
+          if (!res.ok) sendError(ws, 'MOD_FAILED', res.error || 'Cannot toggle pause');
+          break;
+        }
+        case 'MOD_ANNOUNCE': {
+          const res = roomManager.modAnnounce(ws.userId, String(msg.text || ''));
+          if (!res.ok) sendError(ws, 'MOD_FAILED', res.error || 'Cannot send announcement');
+          break;
+        }
+        case 'MOD_RESOLVE_TIE': {
+          const res = roomManager.modResolveTie(ws.userId, msg.targetId ?? null);
+          if (!res.ok) sendError(ws, 'MOD_FAILED', res.error || 'Cannot resolve tie');
+          break;
+        }
+        case 'REMATCH': {
+          const res = roomManager.rematch(ws.userId);
+          if (!res.ok) sendError(ws, 'REMATCH_FAILED', res.error || 'Cannot start rematch');
+          break;
+        }
+        case 'SEND_ROOM_INVITE': {
+          const res = roomManager.sendRoomInvite(ws.userId, String(msg.targetUserId || ''));
+          if (!res.ok) sendError(ws, 'INVITE_FAILED', res.error || 'Cannot send invite');
           break;
         }
         default: {
@@ -228,7 +265,6 @@ export function attachWebSocketHandler(
     });
   });
 
-  // Heartbeat keep-alive interval (15s)
   const heartbeat = setInterval(() => {
     for (const rawClient of wss.clients) {
       const client = rawClient as AuthedSocket;

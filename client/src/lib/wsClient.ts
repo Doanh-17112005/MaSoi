@@ -12,9 +12,11 @@ export interface WsDiagnostics {
 type MessageListener = (msg: ServerWsMessage) => void;
 type DiagnosticsListener = (diag: WsDiagnostics) => void;
 
-export class TypeRushWsClient {
+export class WerewolfWsClient {
   private ws: WebSocket | null = null;
   private token: string | null = null;
+  private isAuthed = false;
+  private pendingQueue: ClientWsMessage[] = [];
   private manualClose = false;
   private reconnectTimer: number | null = null;
   private pingTimer: number | null = null;
@@ -28,6 +30,9 @@ export class TypeRushWsClient {
   };
 
   public connect(token: string) {
+    if (this.token === token && this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
     this.token = token;
     this.manualClose = false;
     this.openSocket(false);
@@ -36,6 +41,8 @@ export class TypeRushWsClient {
   public disconnect() {
     this.manualClose = true;
     this.token = null;
+    this.isAuthed = false;
+    this.pendingQueue = [];
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     if (this.pingTimer) clearInterval(this.pingTimer);
     if (this.ws) {
@@ -46,9 +53,13 @@ export class TypeRushWsClient {
   }
 
   private openSocket(isReconnect: boolean) {
-    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+    if (
+      this.ws &&
+      (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
+    ) {
       return;
     }
+    this.isAuthed = false;
     this.updateDiag({ status: isReconnect ? 'reconnecting' : 'connecting' });
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${proto}//${window.location.host}/ws`;
@@ -72,6 +83,16 @@ export class TypeRushWsClient {
     ws.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data) as ServerWsMessage;
+        if (msg.type === 'AUTH_OK') {
+          this.isAuthed = true;
+          while (this.pendingQueue.length > 0 && ws.readyState === WebSocket.OPEN) {
+            const queued = this.pendingQueue.shift()!;
+            ws.send(JSON.stringify(queued));
+          }
+        }
+        if (msg.type === 'ERROR' && msg.code === 'SESSION_REPLACED') {
+          this.manualClose = true;
+        }
         if (msg.type === 'PONG') {
           const rtt = Math.max(1, Date.now() - msg.clientTime);
           this.updateDiag({ latencyMs: rtt, lastSyncAt: Date.now() });
@@ -86,15 +107,19 @@ export class TypeRushWsClient {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       if (this.pingTimer) clearInterval(this.pingTimer);
       this.ws = null;
+      this.isAuthed = false;
+      if (event.code === 4001) {
+        this.manualClose = true;
+      }
       if (!this.manualClose && this.token) {
         this.updateDiag({
           status: 'reconnecting',
           reconnectCount: this.diag.reconnectCount + 1,
         });
-        this.reconnectTimer = window.setTimeout(() => this.openSocket(true), 1500);
+        this.reconnectTimer = window.setTimeout(() => this.openSocket(true), 1200);
       } else {
         this.updateDiag({ status: 'disconnected' });
       }
@@ -102,7 +127,17 @@ export class TypeRushWsClient {
   }
 
   public send(msg: ClientWsMessage): boolean {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    if (msg.type === 'AUTH' || msg.type === 'PING') {
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+      this.ws.send(JSON.stringify(msg));
+      return true;
+    }
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.isAuthed) {
+      if (this.token && !this.manualClose && this.pendingQueue.length < 20) {
+        this.pendingQueue.push(msg);
+      }
+      return false;
+    }
     this.ws.send(JSON.stringify(msg));
     return true;
   }
@@ -124,4 +159,4 @@ export class TypeRushWsClient {
   }
 }
 
-export const wsClient = new TypeRushWsClient();
+export const wsClient = new WerewolfWsClient();

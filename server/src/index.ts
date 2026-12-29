@@ -5,25 +5,29 @@ import express from 'express';
 import cors from 'cors';
 import { WebSocketServer } from 'ws';
 import { AppDatabase } from './db.js';
-import { RoomManager } from './game/roomManager.js';
+import { RoomManager, type RoomManagerOptions } from './game/roomManager.js';
 import { attachWebSocketHandler } from './ws/handler.js';
 import { createApiRouter } from './routes/api.js';
 
-export function createAppServer(options?: { dbPath?: string; port?: number }) {
+export function createAppServer(options?: {
+  dbPath?: string;
+  port?: number;
+  roomOptions?: RoomManagerOptions;
+}) {
   const app = express();
   app.set('trust proxy', 1);
   const db = new AppDatabase(options?.dbPath);
-  const roomManager = new RoomManager(db);
+  const roomManager = new RoomManager(db, options?.roomOptions);
 
-  const allowedOrigins = process.env.TYPERUSH_CORS_ORIGIN
-    ? process.env.TYPERUSH_CORS_ORIGIN.split(',').map((s) => s.trim())
+  const corsOriginEnv = process.env.WEREWOLF_CORS_ORIGIN || process.env.TYPERUSH_CORS_ORIGIN;
+  const allowedOrigins = corsOriginEnv
+    ? corsOriginEnv.split(',').map((s) => s.trim())
     : true;
 
   app.use(cors({ origin: allowedOrigins, credentials: true }));
   app.use(express.json({ limit: '256kb' }));
   app.use('/api', createApiRouter(db, roomManager));
 
-  // Serve built client in production if present
   const clientDist = path.resolve(process.cwd(), 'dist/client');
   if (fs.existsSync(clientDist)) {
     app.use(express.static(clientDist));
@@ -37,11 +41,11 @@ export function createAppServer(options?: { dbPath?: string; port?: number }) {
     server,
     path: '/ws',
     verifyClient: (info, done) => {
-      if (!process.env.TYPERUSH_CORS_ORIGIN) {
+      if (!corsOriginEnv) {
         done(true);
         return;
       }
-      const allowed = process.env.TYPERUSH_CORS_ORIGIN.split(',').map((s) => s.trim());
+      const allowed = corsOriginEnv.split(',').map((s) => s.trim());
       const origin = info.origin;
       if (!origin || allowed.includes(origin)) {
         done(true);
@@ -80,7 +84,7 @@ if (isMain) {
   const host = process.env.HOST || '0.0.0.0';
   const instance = createAppServer();
   instance.server.listen(port, host, () => {
-    console.log(`TypeRush server listening on http://${host}:${port} (ws://${host}:${port}/ws)`);
+    console.log(`Werewolf Online server listening on http://${host}:${port} (ws://${host}:${port}/ws)`);
   });
 
   const shutdown = async () => {
